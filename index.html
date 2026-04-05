@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Snake</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0f0f0f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+      color: #fff;
+      overflow: hidden;
+    }
+
+    #container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    #score-board {
+      display: flex;
+      gap: 32px;
+      font-size: 14px;
+      letter-spacing: 2px;
+      color: #a3a3a3;
+    }
+
+    #score-board span { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    #score-board .val { font-size: 22px; color: #fff; font-weight: bold; }
+
+    #canvas-wrap {
+      position: relative;
+    }
+
+    #game-canvas {
+      display: block;
+      background: #1a1a2e;
+      border: 2px solid #4ade80;
+      box-shadow: 0 0 24px rgba(74, 222, 128, 0.25), 0 0 60px rgba(74, 222, 128, 0.08);
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(10, 10, 20, 0.82);
+      backdrop-filter: blur(4px);
+    }
+
+    #overlay.hidden { display: none; }
+
+    .card {
+      text-align: center;
+      padding: 32px 40px;
+      border: 1px solid rgba(74, 222, 128, 0.3);
+      border-radius: 12px;
+      background: rgba(26, 26, 46, 0.9);
+      box-shadow: 0 0 40px rgba(74, 222, 128, 0.1);
+      min-width: 220px;
+    }
+
+    .card h1 {
+      font-size: 36px;
+      color: #4ade80;
+      letter-spacing: 6px;
+      text-shadow: 0 0 16px rgba(74, 222, 128, 0.6);
+      margin-bottom: 8px;
+    }
+
+    .card .subtitle {
+      color: #6b7280;
+      font-size: 12px;
+      letter-spacing: 2px;
+      margin-bottom: 24px;
+    }
+
+    .card .result-score {
+      font-size: 48px;
+      color: #fff;
+      font-weight: bold;
+      line-height: 1;
+    }
+
+    .card .result-label {
+      font-size: 11px;
+      letter-spacing: 3px;
+      color: #6b7280;
+      margin-bottom: 4px;
+    }
+
+    .card .best-row {
+      margin-top: 12px;
+      color: #fbbf24;
+      font-size: 13px;
+      letter-spacing: 1px;
+    }
+
+    .card .hint {
+      margin-top: 20px;
+      font-size: 12px;
+      color: #4b5563;
+      letter-spacing: 1px;
+      animation: blink 1.4s ease-in-out infinite;
+    }
+
+    .btn {
+      margin-top: 20px;
+      padding: 10px 28px;
+      background: transparent;
+      border: 1px solid #4ade80;
+      border-radius: 6px;
+      color: #4ade80;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      letter-spacing: 2px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .btn:hover {
+      background: #4ade80;
+      color: #0f0f0f;
+    }
+
+    .speed-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 20px;
+      justify-content: center;
+    }
+
+    .speed-btn {
+      padding: 6px 14px;
+      background: transparent;
+      border: 1px solid #374151;
+      border-radius: 6px;
+      color: #6b7280;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .speed-btn:hover { border-color: #4ade80; color: #4ade80; }
+
+    .speed-btn.active {
+      border-color: #4ade80;
+      color: #4ade80;
+      background: rgba(74, 222, 128, 0.1);
+    }
+
+    #speed-indicator {
+      font-size: 11px;
+      letter-spacing: 2px;
+      color: #374151;
+      margin-top: 4px;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+  </style>
+</head>
+<body>
+<div id="container">
+  <div id="score-board">
+    <span>SCORE<span class="val" id="score">0</span></span>
+    <span>BEST<span class="val" id="high-score">0</span></span>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="game-canvas"></canvas>
+    <div id="overlay">
+      <div class="card" id="card"></div>
+    </div>
+  </div>
+  <div id="speed-indicator">SPEED: NORMAL</div>
+</div>
+
+<script>
+  // --- Constants ---
+  const GRID = 20;
+  const SPEEDUP_EVERY = 5;
+
+  const SPEEDS = [
+    { label: 'SLOW',   interval: 220, min: 130 },
+    { label: 'NORMAL', interval: 150, min: 80  },
+    { label: 'FAST',   interval: 90,  min: 50  },
+    { label: 'INSANE', interval: 50,  min: 30  },
+  ];
+  let selectedSpeed = 1; // default: NORMAL
+
+  // --- DOM ---
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const card = document.getElementById('card');
+  const scoreEl = document.getElementById('score');
+  const highScoreEl = document.getElementById('high-score');
+  const speedIndicator = document.getElementById('speed-indicator');
+
+  // --- State ---
+  let body, dir, nextDir, food, score, highScore, interval, gameLoopTimer, cellSize, running;
+
+  highScore = parseInt(localStorage.getItem('snake_hs') || '0');
+  highScoreEl.textContent = highScore;
+
+  // --- Init ---
+  function initGame() {
+    clearTimeout(gameLoopTimer);
+    const mid = Math.floor(GRID / 2);
+    body = [
+      { x: mid, y: mid },
+      { x: mid - 1, y: mid },
+      { x: mid - 2, y: mid },
+    ];
+    dir = { dx: 1, dy: 0 };
+    nextDir = { dx: 1, dy: 0 };
+    score = 0;
+    interval = SPEEDS[selectedSpeed].interval;
+    running = true;
+    speedIndicator.textContent = 'SPEED: ' + SPEEDS[selectedSpeed].label;
+    scoreEl.textContent = 0;
+    spawnFood();
+  }
+
+  // --- Food ---
+  function spawnFood() {
+    let f;
+    do {
+      f = { x: Math.floor(Math.random() * GRID), y: Math.floor(Math.random() * GRID) };
+    } while (body.some(s => s.x === f.x && s.y === f.y));
+    food = f;
+  }
+
+  // --- Input ---
+  const DIRS = {
+    ArrowUp:    { dx: 0, dy: -1 },
+    ArrowDown:  { dx: 0, dy: 1 },
+    ArrowLeft:  { dx: -1, dy: 0 },
+    ArrowRight: { dx: 1, dy: 0 },
+    w: { dx: 0, dy: -1 },
+    s: { dx: 0, dy: 1 },
+    a: { dx: -1, dy: 0 },
+    d: { dx: 1, dy: 0 },
+  };
+
+  document.addEventListener('keydown', e => {
+    if (!running) {
+      if (!overlay.classList.contains('hidden') && !e.target.classList.contains('speed-btn')) {
+        startGame();
+      }
+      return;
+    }
+    const d = DIRS[e.key];
+    if (!d) return;
+    // Prevent 180° reversal
+    if (d.dx === -dir.dx && d.dy === -dir.dy) return;
+    nextDir = d;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+  });
+
+  // Touch swipe
+  let touchStart = null;
+  canvas.addEventListener('touchstart', e => {
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  canvas.addEventListener('touchend', e => {
+    if (!touchStart) return;
+    const dx = e.changedTouches[0].clientX - touchStart.x;
+    const dy = e.changedTouches[0].clientY - touchStart.y;
+    touchStart = null;
+    if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+    let d;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      d = dx > 0 ? DIRS.ArrowRight : DIRS.ArrowLeft;
+    } else {
+      d = dy > 0 ? DIRS.ArrowDown : DIRS.ArrowUp;
+    }
+    if (!running) { startGame(); return; }
+    if (d.dx === -dir.dx && d.dy === -dir.dy) return;
+    nextDir = d;
+  }, { passive: true });
+
+  // --- Game Loop ---
+  function tick() {
+    dir = nextDir;
+    const head = { x: body[0].x + dir.dx, y: body[0].y + dir.dy };
+
+    // Wall collision
+    if (head.x < 0 || head.x >= GRID || head.y < 0 || head.y >= GRID) {
+      endGame(); return;
+    }
+    // Self collision
+    if (body.some(s => s.x === head.x && s.y === head.y)) {
+      endGame(); return;
+    }
+
+    body.unshift(head);
+
+    if (head.x === food.x && head.y === food.y) {
+      score++;
+      scoreEl.textContent = score;
+      if (score > highScore) {
+        highScore = score;
+        highScoreEl.textContent = highScore;
+        localStorage.setItem('snake_hs', highScore);
+      }
+      // Speed up
+      if (score % SPEEDUP_EVERY === 0) {
+        interval = Math.max(SPEEDS[selectedSpeed].min, interval - 10);
+      }
+      spawnFood();
+    } else {
+      body.pop();
+    }
+
+    draw();
+    gameLoopTimer = setTimeout(tick, interval);
+  }
+
+  function endGame() {
+    running = false;
+    draw();
+    showGameOver();
+  }
+
+  // --- Rendering ---
+  function resize() {
+    const size = Math.floor(Math.min(window.innerWidth * 0.9, window.innerHeight * 0.78) / GRID) * GRID;
+    cellSize = size / GRID;
+    canvas.width = size;
+    canvas.height = size;
+    draw();
+  }
+
+  function draw() {
+    const cs = cellSize;
+    ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grid lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= GRID; i++) {
+      ctx.beginPath(); ctx.moveTo(i * cs, 0); ctx.lineTo(i * cs, canvas.height); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * cs); ctx.lineTo(canvas.width, i * cs); ctx.stroke();
+    }
+
+    if (!body) return;
+
+    // Snake
+    body.forEach((seg, i) => {
+      const pad = 1;
+      const x = seg.x * cs + pad;
+      const y = seg.y * cs + pad;
+      const w = cs - pad * 2;
+      const r = Math.max(3, cs * 0.22);
+      ctx.fillStyle = i === 0 ? '#86efac' : '#4ade80';
+      roundRect(ctx, x, y, w, w, r);
+      ctx.fill();
+
+      // Eyes on head
+      if (i === 0) {
+        ctx.fillStyle = '#1a1a2e';
+        const ew = Math.max(2, cs * 0.12);
+        const offset = cs * 0.22;
+        let e1, e2;
+        if (dir.dx === 1)       { e1 = {x: x+w-offset, y: y+offset};       e2 = {x: x+w-offset, y: y+w-offset-ew}; }
+        else if (dir.dx === -1) { e1 = {x: x+offset-ew, y: y+offset};      e2 = {x: x+offset-ew, y: y+w-offset-ew}; }
+        else if (dir.dy === -1) { e1 = {x: x+offset, y: y+offset-ew};      e2 = {x: x+w-offset-ew, y: y+offset-ew}; }
+        else                    { e1 = {x: x+offset, y: y+w-offset};       e2 = {x: x+w-offset-ew, y: y+w-offset}; }
+        ctx.fillRect(e1.x, e1.y, ew, ew);
+        ctx.fillRect(e2.x, e2.y, ew, ew);
+      }
+    });
+
+    // Food
+    if (food) {
+      const fx = food.x * cs + cs / 2;
+      const fy = food.y * cs + cs / 2;
+      const fr = cs * 0.36;
+      ctx.fillStyle = '#f87171';
+      ctx.beginPath();
+      ctx.arc(fx, fy, fr, 0, Math.PI * 2);
+      ctx.fill();
+      // Specular highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.arc(fx - fr * 0.3, fy - fr * 0.3, fr * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // --- UI ---
+  function speedButtonsHTML() {
+    return `<div class="speed-row">${SPEEDS.map((s, i) =>
+      `<button class="speed-btn${i === selectedSpeed ? ' active' : ''}" data-i="${i}">${s.label}</button>`
+    ).join('')}</div>`;
+  }
+
+  function bindSpeedButtons() {
+    document.querySelectorAll('.speed-btn').forEach(btn => {
+      btn.addEventListener('click', e => {
+        selectedSpeed = parseInt(e.target.dataset.i);
+        document.querySelectorAll('.speed-btn').forEach((b, i) =>
+          b.classList.toggle('active', i === selectedSpeed)
+        );
+      });
+    });
+  }
+
+  function showStart() {
+    card.innerHTML = `
+      <h1>SNAKE</h1>
+      <div class="subtitle">CLASSIC</div>
+      ${speedButtonsHTML()}
+      <div class="hint" style="margin-top:16px">PRESS ANY KEY TO START</div>
+    `;
+    overlay.classList.remove('hidden');
+    bindSpeedButtons();
+  }
+
+  function showGameOver() {
+    const isNew = score >= highScore && score > 0;
+    card.innerHTML = `
+      <div class="result-label">GAME OVER</div>
+      <div class="result-score">${score}</div>
+      ${isNew ? '<div class="best-row">NEW BEST!</div>' : `<div class="best-row">BEST: ${highScore}</div>`}
+      ${speedButtonsHTML()}
+      <button class="btn" id="restart-btn" style="margin-top:16px">RESTART</button>
+    `;
+    overlay.classList.remove('hidden');
+    bindSpeedButtons();
+    document.getElementById('restart-btn').addEventListener('click', startGame);
+  }
+
+  function startGame() {
+    overlay.classList.add('hidden');
+    initGame();
+    gameLoopTimer = setTimeout(tick, interval);
+  }
+
+  // --- Bootstrap ---
+  window.addEventListener('resize', resize);
+  resize();
+  showStart();
+</script>
+</body>
+</html>
